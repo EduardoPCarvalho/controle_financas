@@ -78,3 +78,23 @@ describe('dinheiro em mãos x banco', () => {
     const db = new AppDB('teste3'); await db.transfers.add(trs[0]); expect((await db.transfers.toArray())[0].amount).toBe(15000)
   })
 })
+
+import { monthlySeries, categoryBreakdown, budgetStatus, limitFor } from '../src/domain/dashboard'
+describe('painel e limites', () => {
+  const x = (type: Tx['type'], amount: number, date: string, categoryId: string): Tx => ({ type, amount, date, categoryId, description: 'd' })
+  const txs = [x('expense', 6000, '2026-12-02', 'a'), x('expense', 2000, '2026-12-09', 'b'), x('expense', 2000, '2026-12-10', 'a'), x('income', 50000, '2026-12-05', 'sal'), x('expense', 900, '2026-11-30', 'a')]
+  it('série mensal cobre os últimos meses, inclusive virada de ano', () => {
+    const s = monthlySeries(txs, '2026-12', 3)
+    expect(s.map(m => m.month)).toEqual(['2026-10', '2026-11', '2026-12']); expect(s[2]).toEqual({ month: '2026-12', income: 50000, expense: 10000 })
+    expect(monthlySeries([], '2026-01', 2).map(m => m.month)).toEqual(['2025-12', '2026-01'])
+  })
+  it('gastos por categoria: ordenados, só despesas do mês, com porcentagem', () => {
+    expect(categoryBreakdown(txs, '2026-12')).toEqual([{ categoryId: 'a', amount: 8000, pct: 80 }, { categoryId: 'b', amount: 2000, pct: 20 }])
+  })
+  it('limite: níveis, restante e limite próprio do mês', () => {
+    expect(budgetStatus(120000, 200000)).toEqual({ pct: 60, remaining: 80000, level: 'ok' })
+    expect(budgetStatus(160000, 200000)!.level).toBe('warn'); expect(budgetStatus(200000, 200000)!.level).toBe('over')
+    expect(budgetStatus(250000, 200000)!.remaining).toBe(-50000); expect(budgetStatus(100, 0)).toBeNull()
+    expect(limitFor({ monthly: 100, months: { '2026-12': 300 }, categories: {} }, '2026-12')).toBe(300); expect(limitFor({ monthly: 100, months: {}, categories: {} }, '2026-11')).toBe(100)
+  })
+})

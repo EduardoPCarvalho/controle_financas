@@ -17,3 +17,13 @@ export async function savePrefs(p: Partial<Prefs>) {
   const cur = ((await db.settings.get('prefs'))?.value as Partial<Prefs>) ?? {}
   await db.settings.put({ key: 'prefs', value: { ...DEF, ...cur, ...p } })
 }
+import type { Budgets } from '../domain/dashboard'
+const DEFB: Budgets = { monthly: 0, months: {}, categories: {} }
+export function useBudgets() {
+  const row = useLiveQuery(() => db.settings.get('budgets').then(r => r ?? null), [])
+  return { ...DEFB, ...((row?.value as Partial<Budgets> | undefined) ?? {}), ready: row !== undefined }
+}
+export async function saveBudgets(fn: (b: Budgets) => Budgets) {
+  const cur = { ...DEFB, ...((await db.settings.get('budgets'))?.value as Partial<Budgets> | undefined) }
+  await db.settings.put({ key: 'budgets', value: fn(cur) })
+}

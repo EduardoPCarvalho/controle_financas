@@ -9,3 +9,4 @@ export function shiftPeriod(period: string, n: number) {
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']
 export const periodLabel = (period: string) => period.length === 4 ? period : `${MESES[+period.slice(5) - 1]} de ${period.slice(0, 4)}`
 export const dayLabel = (d: string) => `${d.slice(8)}/${d.slice(5, 7)}/${d.slice(0, 4)}`
+export const shortMonth = (m: string) => ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'][+m.slice(5) - 1]
