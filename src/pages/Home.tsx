@@ -7,7 +7,7 @@ import { accountBalances, availableBalance, monthSummary, accountOf, type Tx } f
 import { applyFilters } from '../domain/filters'
 import { monthlySeries, categoryBreakdown, budgetStatus, limitFor } from '../domain/dashboard'
 import { formatBRL } from '../domain/money'
-import { thisMonth, shiftPeriod, shortMonth, dayLabel } from '../utils/date'
+import { thisMonth, shiftPeriod, shortMonth, dayLabel, todayStr } from '../utils/date'
 import TransferSheet from '../components/TransferSheet'
 import BudgetSheet from '../components/BudgetSheet'
 
@@ -19,7 +19,7 @@ const tip = { background: 'var(--card)', border: '1px solid var(--line)', border
 export default function Home({ go, add, edit }: { go: (t: string) => void; add: (t: Tx['type']) => void; edit: (t: Tx) => void }) {
   const txs = useLiveQuery(() => db.transactions.toArray(), []); const moves = useLiveQuery(() => db.investmentMoves.toArray(), [])
   const transfers = useLiveQuery(() => db.transfers.toArray(), []); const invs = useLiveQuery(() => db.investments.toArray(), [])
-  const prefs = usePrefs(); const b = useBudgets(); const { find } = useCategories()
+  const prefs = usePrefs(); const b = useBudgets(); const { find } = useCategories(); const lb = useLiveQuery(() => db.settings.get('lastBackup').then(r => (r?.value as string) ?? null), [])
   const [month, setMonth] = useState(thisMonth()); const [n, setN] = useState(6); const [tr, setTr] = useState(false); const [bs, setBs] = useState(false)
   if (!txs || !moves || !transfers || !invs || !b.ready) return <p className="mut">Carregando…</p>
 
@@ -40,6 +40,7 @@ export default function Home({ go, add, edit }: { go: (t: string) => void; add: 
       <button className="btn" style={{ marginTop: 12, width: '100%' }} onClick={() => setTr(true)}>Sacar ou depositar</button></>}
     {tr && <TransferSheet onClose={() => setTr(false)} />}
 
+    {lb !== undefined && txs.length > 0 && (!lb || (Date.parse(todayStr()) - Date.parse(lb)) / 864e5 > 30) && <button className="card cardbtn" onClick={() => go('me')}><b>💾 Faça um backup</b><p className="mut">Seus dados ficam só neste aparelho. {lb ? 'Seu último backup tem mais de 30 dias.' : 'Você ainda não fez nenhum backup.'} Toque para fazer agora.</p></button>}
     <div className="tiles">{[['＋', 'Receita', () => add('income')], ['－', 'Despesa', () => add('expense')], ['📈', 'Investir', () => go('inv')], ['📊', 'Relatórios', () => go('reports')], ['🎯', 'Metas', () => go('goals')]].map(([i, l, fn]) =>
       <button key={l as string} className="tile" onClick={fn as () => void}><span>{i as string}</span>{l as string}</button>)}</div>
 

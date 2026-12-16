@@ -7,5 +7,7 @@ export function parseBRL(input: string): Cents | null {
   const c = parseInt(i, 10) * 100 + parseInt(f.padEnd(2, '0'), 10)
   return neg ? -c : c
 }
+let cur = 'BRL'
+export const setCurrency = (c: string) => { cur = c }
 export const formatBRL = (c: Cents) =>
-  new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(c / 100)
+  new Intl.NumberFormat('pt-BR', { style: 'currency', currency: cur }).format(c / 100)

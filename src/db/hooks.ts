@@ -7,8 +7,8 @@ export function useCategories() {
   return { all, find: (id: string) => all.find(c => c.id === id) }
 }
 
-export interface Prefs { split: boolean; initCash: number; initBank: number }
-const DEF: Prefs = { split: false, initCash: 0, initBank: 0 }
+export interface Prefs { split: boolean; initCash: number; initBank: number; currency: string }
+const DEF: Prefs = { split: false, initCash: 0, initBank: 0, currency: 'BRL' }
 export function usePrefs() {
   const row = useLiveQuery(() => db.settings.get('prefs').then(r => r ?? null), [])
   return { ...DEF, ...((row?.value as Partial<Prefs>) ?? {}), ready: row !== undefined }
@@ -26,4 +26,14 @@ export function useBudgets() {
 export async function saveBudgets(fn: (b: Budgets) => Budgets) {
   const cur = { ...DEFB, ...((await db.settings.get('budgets'))?.value as Partial<Budgets> | undefined) }
   await db.settings.put({ key: 'budgets', value: fn(cur) })
+}
+
+export interface Profile { name: string; photo?: string }
+export function useProfile() {
+  const row = useLiveQuery(() => db.settings.get('profile').then(r => r ?? null), [])
+  return { name: '', ...((row?.value as Partial<Profile> | undefined) ?? {}), ready: row !== undefined }
+}
+export async function saveProfile(p: Partial<Profile>) {
+  const cur = (await db.settings.get('profile'))?.value as Partial<Profile> | undefined
+  await db.settings.put({ key: 'profile', value: { name: '', ...cur, ...p } })
 }

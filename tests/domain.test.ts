@@ -98,3 +98,69 @@ describe('painel e limites', () => {
     expect(limitFor({ monthly: 100, months: { '2026-12': 300 }, categories: {} }, '2026-12')).toBe(300); expect(limitFor({ monthly: 100, months: {}, categories: {} }, '2026-11')).toBe(100)
   })
 })
+
+import { db } from '../src/db/schema'
+import { createInvestment, addMove, setBalance, removeInvestment } from '../src/db/investments'
+import { investmentStats, portfolioHistory, byType } from '../src/domain/investments'
+describe('investimentos', () => {
+  const clear = () => Promise.all(db.tables.map(t => t.clear()))
+  const income: Tx = { type: 'income', amount: 300000, date: '2026-12-01', categoryId: 'x', description: 'd' }
+  it('aporte inicial desconta do saldo, a menos que já estivesse investido', async () => {
+    await clear(); await createInvestment({ name: 'CDB', institution: 'X', type: 'CDB', startDate: '2026-12-02', amount: 100000, fromBalance: true })
+    await createInvestment({ name: 'Antigo', institution: 'Y', type: 'Ações', startDate: '2020-01-01', amount: 40000, fromBalance: false })
+    expect(availableBalance(0, [income], await db.investmentMoves.toArray())).toBe(200000)
+    expect((await db.investments.toArray()).map(i => i.currentValue)).toEqual([100000, 40000])
+  })
+  it('aportes, resgates e atualização de saldo mantêm saldo e rentabilidade coerentes', async () => {
+    await clear(); const id = await createInvestment({ name: 'CDB', institution: 'X', type: 'CDB', startDate: '2026-12-02', amount: 100000, fromBalance: true })
+    await setBalance(id, 110000); await addMove(id, 'aporte', 50000, '2026-12-05'); await addMove(id, 'resgate', 20000, '2026-12-06')
+    const inv = (await db.investments.get(id))!, moves = await db.investmentMoves.toArray()
+    expect(inv.currentValue).toBe(140000)
+    expect(investmentStats(moves, inv.currentValue)).toEqual({ applied: 150000, redeemed: 20000, current: 140000, profit: 10000, returnPct: 6.67 })
+    expect(availableBalance(0, [income], moves)).toBe(300000 - 150000 + 20000)
+    await expect(addMove(id, 'resgate', 999999, '2026-12-07')).rejects.toThrow()
+    expect(await db.investmentSnapshots.count()).toBe(2) // 02/12 e hoje (mesmo dia atualiza, não duplica)
+  })
+  it('excluir apaga aportes e histórico do investimento', async () => {
+    await clear(); const id = await createInvestment({ name: 'A', institution: '', type: 'CDB', startDate: '2026-12-02', amount: 1000, fromBalance: true })
+    await removeInvestment(id); expect(await db.investmentMoves.count() + await db.investmentSnapshots.count() + await db.investments.count()).toBe(0)
+  })
+  it('evolução da carteira soma o último saldo de cada investimento; distribuição por tipo', () => {
+    const h = portfolioHistory([{ investmentId: 1, date: '2026-01-01', value: 100 }, { investmentId: 2, date: '2026-02-01', value: 50 }, { investmentId: 1, date: '2026-03-01', value: 120 }])
+    expect(h).toEqual([{ date: '2026-01-01', total: 100 }, { date: '2026-02-01', total: 150 }, { date: '2026-03-01', total: 170 }])
+    expect(byType([{ type: 'CDB', currentValue: 10 }, { type: 'Ações', currentValue: 30 }, { type: 'CDB', currentValue: 5 }])).toEqual([{ type: 'Ações', value: 30 }, { type: 'CDB', value: 15 }])
+  })
+})
+
+import { goalProgress } from '../src/domain/goals'
+import { createGoal, addContribution, removeGoal } from '../src/db/goals'
+import { categoryTotals, monthlyBreakdown, periodSummary, monthDelta } from '../src/domain/reports'
+import { transactionsCSV, type ReportData } from '../src/services/export'
+describe('metas', () => {
+  it('progresso, restante e quanto guardar por mês', () => {
+    expect(goalProgress({ target: 100000, saved: 25000, deadline: '2026-12-31' }, '2026-10-01')).toEqual({ pct: 25, remaining: 75000, done: false, perMonth: 25000, overdue: false })
+    expect(goalProgress({ target: 1000, saved: 1500 }, '2026-10-01')).toMatchObject({ pct: 100, remaining: 0, done: true })
+    expect(goalProgress({ target: 1000, saved: 10, deadline: '2026-01-01' }, '2026-10-01').overdue).toBe(true)
+  })
+  it('guarda, retira e exclui sem deixar histórico solto', async () => {
+    await Promise.all(db.tables.map(t => t.clear())); const id = await createGoal({ name: 'Viagem', target: 100000, saved: 20000, date: '2026-12-01' })
+    await addContribution(id, 5000, '2026-12-02'); await expect(addContribution(id, -30000, '2026-12-03')).rejects.toThrow()
+    await addContribution(id, -5000, '2026-12-04'); expect((await db.goalContributions.toArray()).reduce((t, c) => t + c.amount, 0)).toBe(20000)
+    await removeGoal(id); expect(await db.goalContributions.count() + await db.goals.count()).toBe(0)
+  })
+})
+describe('relatórios e exportação', () => {
+  const x = (type: Tx['type'], amount: number, date: string, categoryId: string, description = 'd'): Tx => ({ type, amount, date, categoryId, description })
+  const list = [x('income', 100000, '2026-11-05', 'salario'), x('expense', 40000, '2026-11-10', 'alimentacao'), x('expense', 10000, '2026-12-02', 'lazer'), x('income', 50000, '2026-12-03', 'freelance')]
+  it('totais por mês (com acumulado), por categoria e resumo', () => {
+    expect(monthlyBreakdown(list)).toEqual([{ month: '2026-11', income: 100000, expense: 40000, balance: 60000, cumulative: 60000 }, { month: '2026-12', income: 50000, expense: 10000, balance: 40000, cumulative: 100000 }])
+    expect(categoryTotals(list, 'expense')).toEqual([{ categoryId: 'alimentacao', amount: 40000, pct: 80 }, { categoryId: 'lazer', amount: 10000, pct: 20 }])
+    const s = periodSummary(list); expect([s.income, s.expense, s.savings, s.topExpense!.categoryId, s.topIncome!.categoryId]).toEqual([150000, 50000, 100000, 'alimentacao', 'salario'])
+    expect(monthDelta(100, 150)).toBe(50); expect(monthDelta(0, 10)).toBeNull()
+  })
+  it('CSV: BOM, vírgula decimal, aspas e proteção contra fórmulas', () => {
+    const d = { txs: [x('expense', 123456, '2026-12-01', 'lazer', '=HYPERLINK("x")'), x('income', 500, '2026-12-02', 'vendas', 'a;b')], catName: (id: string) => id } as ReportData
+    const csv = transactionsCSV(d); expect(csv.startsWith('\ufeffData;Tipo')).toBe(true)
+    expect(csv).toContain("\"'=HYPERLINK(\"\"x\"\")\""); expect(csv).toContain('1234,56'); expect(csv).toContain('"a;b"'); expect(csv).toContain('5,00')
+  })
+})

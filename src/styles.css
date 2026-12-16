@@ -35,3 +35,4 @@ input,select{width:100%;min-width:0;padding:14px;border-radius:14px;border:1px s
 .bar{height:10px;border-radius:99px;background:var(--bg);overflow:hidden;margin:10px 0 6px}.bar i{display:block;height:100%;border-radius:99px;transition:width .4s ease}
 .cardbtn{display:block;width:100%;border:0;color:var(--txt);text-align:left;font-size:16px}
 .month{text-align:center;font-weight:700;flex:1}
+.check{display:flex;gap:10px;align-items:flex-start;font-size:15px}input[type=checkbox]{width:24px;height:24px;flex:none}
